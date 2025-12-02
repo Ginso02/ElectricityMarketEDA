@@ -1,0 +1,378 @@
+# 电力价格预测系统默认配置文件
+
+# 数据处理配置
+data_processing:
+  # 数据文件路径
+  data_path: "data/electricity_price_parsed.csv"
+  
+  # 时间相关列名
+  timestamp_column: "timestamp"
+  target_column: "price"
+  
+  # 数据分割比例
+  train_ratio: 0.7
+  validation_ratio: 0.15
+  test_ratio: 0.15
+  
+  # 缺失值处理方法 ['drop', 'forward_fill', 'interpolate', 'median']
+  missing_value_strategy: "interpolate"
+  
+  # 异常值处理
+  outlier_detection:
+    enabled: true
+    method: "iqr"  # ['zscore', 'iqr', 'isolation_forest']
+    threshold: 3.0
+
+# 特征工程配置
+feature_engineering:
+  # 时间特征
+  time_features:
+    enabled: true
+    cyclical_encoding: true  # 使用sin/cos编码周期性特征
+    include_holidays: false   # 是否包含节假日特征
+  
+  # 滞后特征
+  lag_features:
+    enabled: true
+    lag_periods: [1, 2, 3, 6, 12, 24, 48, 168]  # 小时为单位
+    target_lags: true
+    feature_lags: ["demand", "supply", "temperature"]
+  
+  # 滚动统计特征
+  rolling_features:
+    enabled: true
+    windows: [3, 6, 12, 24, 72, 168]
+    statistics: ["mean", "std", "min", "max", "skew"]
+    target_only: false
+  
+  # 傅里叶变换特征
+  fourier_features:
+    enabled: true
+    periods: [24, 168, 8760]  # 日、周、年周期
+    n_terms: 3  # 每个周期的傅里叶项数
+  
+  # 目标编码
+  target_encoding:
+    enabled: true
+    categorical_columns: ["hour", "day_of_week", "month", "season"]
+    cv_folds: 5
+    smoothing: 1.0
+  
+  # 交叉特征
+  interaction_features:
+    enabled: true
+    max_interactions: 20
+    numerical_pairs: 
+      - ["price_lag_1", "price_lag_24"]
+      - ["temperature", "hour"]
+      - ["demand", "supply"]
+    
+  # 技术指标特征
+  technical_indicators:
+    enabled: true
+    indicators: ["sma", "ema", "bollinger", "rsi"]
+    periods: [12, 24, 48]
+  
+  # 异常检测特征
+  anomaly_features:
+    enabled: true
+    methods: ["zscore", "iqr"]
+    window_sizes: [24, 168]
+
+# 模型配置
+models:
+  # LightGBM配置
+  lightgbm:
+    enabled: true
+    params:
+      objective: "regression"
+      metric: "rmse"
+      boosting_type: "gbdt"
+      num_leaves: 64
+      learning_rate: 0.05
+      feature_fraction: 0.9
+      bagging_fraction: 0.9
+      bagging_freq: 1
+      min_data_in_leaf: 20
+      reg_alpha: 0.1
+      reg_lambda: 0.1
+      random_state: 42
+      verbosity: -1
+    num_boost_round: 1000
+    early_stopping_rounds: 100
+  
+  # XGBoost配置
+  xgboost:
+    enabled: true
+    params:
+      n_estimators: 500
+      max_depth: 6
+      learning_rate: 0.05
+      subsample: 0.8
+      colsample_bytree: 0.8
+      reg_alpha: 0.1
+      reg_lambda: 0.1
+      random_state: 42
+      verbosity: 0
+  
+  # CatBoost配置
+  catboost:
+    enabled: true
+    params:
+      iterations: 500
+      depth: 6
+      learning_rate: 0.05
+      l2_leaf_reg: 3.0
+      random_seed: 42
+      verbose: false
+  
+  # Ridge回归配置
+  ridge:
+    enabled: true
+    params:
+      alpha: 1.0
+      random_state: 42
+    preprocessing:
+      imputer_strategy: "median"
+      scaler: "standard"
+  
+  # 随机森林配置
+  random_forest:
+    enabled: true
+    params:
+      n_estimators: 200
+      max_depth: 10
+      min_samples_split: 5
+      min_samples_leaf: 2
+      random_state: 42
+      n_jobs: -1
+
+# 超参数优化配置
+hyperparameter_optimization:
+  enabled: true
+  library: "optuna"  # ['optuna', 'hyperopt', 'skopt']
+  
+  # Optuna配置
+  optuna:
+    n_trials: 100
+    timeout: 3600  # 秒
+    direction: "minimize"
+    sampler: "tpe"  # ['random', 'tpe', 'cmaes']
+    pruner: "median"  # ['none', 'median', 'hyperband']
+  
+  # 搜索空间配置（以LightGBM为例）
+  search_space:
+    lightgbm:
+      num_leaves: [10, 500]
+      learning_rate: [0.01, 0.3]
+      feature_fraction: [0.4, 1.0]
+      bagging_fraction: [0.4, 1.0]
+      bagging_freq: [1, 7]
+      min_child_samples: [5, 100]
+      reg_alpha: [0.0, 10.0]
+      reg_lambda: [0.0, 10.0]
+
+# 集成学习配置
+ensemble:
+  # Stacking配置
+  stacking:
+    enabled: true
+    cv_folds: 5
+    cv_strategy: "TimeSeriesSplit"
+    meta_model: "ridge"
+    meta_model_params:
+      alpha: 0.1
+      random_state: 42
+  
+  # Blending配置
+  blending:
+    enabled: true
+    # 手动设置权重或基于验证集性能自动计算
+    weights:
+      auto: true  # 自动计算权重
+      manual:
+        lightgbm: 0.3
+        xgboost: 0.25
+        catboost: 0.25
+        ridge: 0.1
+        random_forest: 0.1
+  
+  # 多配置Blending
+  multi_config_blending:
+    enabled: true
+    configs:
+      conservative:
+        learning_rate_factor: 0.5
+        regularization_factor: 2.0
+      aggressive:
+        learning_rate_factor: 1.5
+        max_leaves_factor: 2.0
+      balanced:
+        feature_fraction: 0.8
+        bagging_fraction: 0.8
+
+# 交叉验证配置
+cross_validation:
+  strategy: "TimeSeriesSplit"
+  n_splits: 5
+  test_size: null
+  gap: 0  # 训练集和验证集之间的间隔
+
+# 评估指标配置
+evaluation:
+  metrics: ["rmse", "mae", "mape", "r2", "smape"]
+  primary_metric: "rmse"
+  
+  # 性能基准
+  benchmarks:
+    excellent: 8.1
+    good: 8.5
+    acceptable: 9.0
+  
+  # 方向准确率评估
+  directional_accuracy:
+    enabled: true
+    periods: [1, 24, 168]  # 1小时、1天、1周
+
+# 可视化配置
+visualization:
+  # 图表配置
+  plots:
+    enabled: true
+    style: "seaborn"
+    figsize: [12, 8]
+    dpi: 300
+    save_format: "png"
+  
+  # 特征重要性图
+  feature_importance:
+    top_k: 20
+    plot_type: "bar"  # ['bar', 'horizontal_bar']
+  
+  # 预测结果分析图
+  prediction_analysis:
+    include_residuals: true
+    include_scatter: true
+    include_time_series: true
+    sample_size: 1000  # 显示的样本数量
+
+# 模型解释性配置
+interpretability:
+  # SHAP分析
+  shap:
+    enabled: true
+    sample_size: 100  # 分析的样本数量
+    plots: ["summary", "importance", "waterfall"]
+  
+  # 部分依赖分析
+  partial_dependence:
+    enabled: true
+    features: ["price_lag_1", "price_lag_24", "hour", "day_of_week", "temperature"]
+    n_features: 5
+  
+  # LIME分析
+  lime:
+    enabled: false
+    n_samples: 1000
+
+# 在线学习配置
+online_learning:
+  enabled: true
+  
+  # 性能监控
+  monitoring:
+    check_interval: 24  # 小时
+    performance_threshold: 0.1  # 性能下降阈值
+    window_size: 168  # 监控窗口大小（小时）
+  
+  # 模型更新策略
+  update_strategy:
+    type: "periodic"  # ['periodic', 'performance_based', 'hybrid']
+    update_frequency: 168  # 小时（一周）
+    min_samples: 48  # 最少样本数
+  
+  # 增量学习
+  incremental_learning:
+    enabled: true
+    batch_size: 24
+    learning_rate_decay: 0.1
+
+# 部署配置
+deployment:
+  # 模型保存
+  model_saving:
+    enabled: true
+    save_path: "models"
+    format: ["pickle", "joblib", "native"]
+    include_metadata: true
+  
+  # API配置
+  api:
+    enabled: false
+    host: "0.0.0.0"
+    port: 8000
+    workers: 4
+  
+  # 批量预测
+  batch_prediction:
+    enabled: true
+    batch_size: 1000
+    output_format: "csv"
+
+# 日志配置
+logging:
+  level: "INFO"  # ['DEBUG', 'INFO', 'WARNING', 'ERROR']
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "logs/electricity_prediction.log"
+  max_size: "100MB"
+  backup_count: 5
+
+# 资源配置
+resources:
+  # 内存限制
+  memory_limit: "8GB"
+  
+  # 并行处理
+  n_jobs: -1  # -1表示使用所有可用CPU
+  
+  # GPU配置
+  gpu:
+    enabled: false
+    device_id: 0
+
+# 实验配置
+experiments:
+  # 实验跟踪
+  tracking:
+    enabled: true
+    backend: "mlflow"  # ['mlflow', 'wandb', 'tensorboard']
+    experiment_name: "electricity_price_prediction"
+  
+  # 随机种子
+  random_state: 42
+  
+  # 结果可复现
+  reproducibility:
+    set_seeds: true
+    deterministic: true
+
+# 数据验证配置
+data_validation:
+  # 数据完整性检查
+  integrity_checks:
+    enabled: true
+    check_missing_values: true
+    check_data_types: true
+    check_time_series_gaps: true
+  
+  # 数据漂移检测
+  drift_detection:
+    enabled: true
+    method: "ks_test"  # ['ks_test', 'chi2_test', 'psi']
+    significance_level: 0.05
+    
+  # 数据质量阈值
+  quality_thresholds:
+    max_missing_ratio: 0.05
+    min_variance_ratio: 0.01
+    max_correlation: 0.95
